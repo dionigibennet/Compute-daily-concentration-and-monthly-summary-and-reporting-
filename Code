@@ -1,0 +1,96 @@
+Section 2: Compute daily concentration and monthly summary
+daily_cre_dict, second_agg_dfs_dict = {}, {}
+
+Loop over the items in the original dictionary
+for df_name, df in dfs_dict.items():
+
+# Create a coherent new name
+daily_cre_name = "daily_concentration_" + df_name
+daily_cre_df = pd.DataFrame(index=df.index)
+
+# Perform operations on the DataFrame
+daily_cre_df["Top 5 Horizontal"] = df.apply(lambda row: round(row.nlargest(5).sum() / row.sum(),3), axis=1)
+daily_cre_df["Top 10 Horizontal"] = df.apply(lambda row: round(row.nlargest(10).sum() / row.sum(),3), axis=1)
+
+for i in range(10):
+    daily_cre_df[f"CPG #{i + 1}"] = df.apply(lambda row: row.nlargest(i + 1).idxmin(), axis=1)
+
+# Store the new DataFrame in the new dictionary with the new name
+daily_cre_dict[daily_cre_name] = daily_cre_df
+
+## Create the second aggregation table, based on the first_agg one and the newly created daily_cre dictionary entry
+second_agg_name = "summary_" + df_name
+
+# Create a new DataFrame
+second_agg_df = daily_cre_df.iloc[-1:].copy()
+second_agg_dfs_dict[second_agg_name] = second_agg_df
+Exporting results into structured Excel reports
+-----------------------------
+Levels and folders
+-----------------------------
+Define your processing levels, using "XXX" for any placeholder
+levels = ["XXX", "X", "XX", "Y", "YYY"]
+
+Define your output destination folders
+OUTPUT_FOLDER_A = r"XXX/Your_Primary_Destination_Folder"
+OUTPUT_FOLDER_B = r"XXX/Your_Secondary_Destination_Folder"
+
+def output_folder_for_level(level: str) -> str:
+# Use "XXX" as the condition for the primary folder
+return OUTPUT_FOLDER_A if level == "XXX" else OUTPUT_FOLDER_B
+
+-----------------------------
+Write reports per level with dynamic filenames
+-----------------------------
+if export_results:
+for level in levels:
+folder = output_folder_for_level(level)
+
+    # Build dynamic filename using SAME suffix rules as writer notebook
+    file_name = generate_filename(
+        base_name="Concentration_Risk_Metrics_Report",
+        level=level,
+        reporting_date=reporting_date,
+        include_undercollateralisation=include_BLC,
+        include_individual_fund=include_DFC,
+        haircut_IM=haircut_IM,
+    
+        sec_collat_haircut=sec_collat_haircut,
+        repos_haircut=repos_haircut,
+        secured_fx_haircut=secured_fx_haircut,
+        defaults=DEFAULTS,
+    )
+    file_path = os.path.join(folder, file_name)
+
+    # Ensure folder exists
+    os.makedirs(folder, exist_ok=True)
+
+    # --- Create Excel writer ---
+    with pd.ExcelWriter(file_path, engine='xlsxwriter') as writer:
+        # --- Summary Concentration metric sheet ---
+        summary_df = second_agg_dfs_dict[f"summary_{level}_df"]
+        summary_df.to_excel(writer, sheet_name='Summary Concentration metric', startrow=0, startcol=0)
+        worksheet = writer.book.get_worksheet_by_name('Summary Concentration metric')
+        worksheet.write(0, 0, f'{level.upper()} Concentration Metrics') # Generic title
+
+        number_format = writer.book.add_format({'num_format': '#,##0'})
+        # set_column(first_col, last_col, width, cell_format)
+        worksheet.set_column(3, 2 + len(summary_df.columns) - 1, None, number_format)
+
+        # --- Daily Concentration metric sheet ---
+        daily_df = daily_cre_dict[f"daily_concentration_{level}_df"]
+        daily_df.to_excel(writer, sheet_name='Daily Concentration metric', startrow=0, startcol=0)
+        worksheet = writer.book.get_worksheet_by_name('Daily Concentration metric')
+        worksheet.write(0, 0, f'{level.upper()} Daily Concentration') # Generic title
+        worksheet.set_column(3, 2 + len(daily_df.columns) - 1, None, number_format)
+
+        # --- Exposures Table sheet ---
+        exposure_df = dfs_dict[f"{level}_df"]
+        exposure_df.to_excel(writer, sheet_name='Exposures Table', startrow=0, startcol=0)
+        worksheet = writer.book.get_worksheet_by_name('Exposures Table')
+        worksheet.write(0, 0, f'{level.upper()} Exposures') # Generic title
+        worksheet.set_column(1, len(exposure_df.columns), None, number_format)
+
+    print(f"Saved: {file_path}")
+else:
+print("Export disabled: 'export_results' flag is set to False. No Excel files were generated.")
